@@ -307,6 +307,18 @@
   .full-view .layout { display: block; padding: 0; }
   .full-view .cabinet, .full-view .screen { margin: 0; border: 0; }
   .full-view canvas { width: 100%; height: 100%; aspect-ratio: auto; }
+  .full-summary {
+    position: fixed; z-index: 2; top: max(0px, calc(var(--full-gutter) - 53px));
+    left: var(--full-gutter); right: calc(var(--full-gutter) + 52px); height: 44px;
+    display: flex; flex-wrap: wrap; align-content: center; align-items: baseline; gap: 3px 14px;
+    color: var(--muted); font-size: .84rem; line-height: 1.15; font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  .full-summary span { white-space: nowrap; }
+  .full-summary strong { color: var(--text); font-weight: 700; }
+  @media (max-width: 340px) {
+    .full-summary { left: max(8px, calc(var(--full-gutter) - 24px)); column-gap: 8px; }
+  }
   .full-exit {
     position: fixed; z-index: 2; right: var(--full-gutter); top: max(0px, calc(var(--full-gutter) - 53px));
     width: 44px; height: 44px;
@@ -422,6 +434,11 @@
     <div id="menu-guide"></div>
   </dialog>
 </div>
+<div class="full-summary" id="full-summary" role="group" aria-label="Spelstatus i helskärm" hidden>
+  <span>Nivå <strong id="full-level">1</strong></span>
+  <span>Poäng <strong id="full-score">00000</strong></span>
+  <span>Liv <strong id="full-lives">3</strong></span>
+</div>
 <button type="button" class="action full-exit" id="fullscreen-exit" aria-label="Avsluta helskärm" title="Avsluta helskärm (Esc)" hidden>
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/></svg>
 </button>
@@ -443,12 +460,14 @@
   const gameActions = $("game-actions");
   const fullscreenButton = $("fullscreen");
   const fullscreenExit = $("fullscreen-exit");
+  const fullscreenSummary = $("full-summary");
   const ui = {
     score: $("score"), remaining: $("remaining"), lives: $("lives"), record: $("record"),
     status: $("status"), overlay: $("overlay"), title: $("prompt-title"),
     message: $("prompt-text"), play: $("play"), sound: $("sound"),
     pause: $("pause"), pauseLabel: $("pause-label"), theme: $("theme"), shape: $("shape"),
-    levelNumber: $("level-number"), playHint: $("play-hint")
+    levelNumber: $("level-number"), playHint: $("play-hint"),
+    fullLevel: $("full-level"), fullScore: $("full-score"), fullLives: $("full-lives")
   };
 
   const BASE_WIDTH = 820;
@@ -817,7 +836,9 @@
     nextDropAt = 3;
     clearTime = 0;
     resetBall();
-    ui.levelNumber.textContent = String(levelIndex + 1);
+    const levelText = String(levelIndex + 1);
+    ui.levelNumber.textContent = levelText;
+    ui.fullLevel.textContent = levelText;
   }
 
   function newGame() {
@@ -861,7 +882,10 @@
   }
 
   function refreshHud() {
-    ui.score.textContent = String(score).padStart(5, "0");
+    const scoreText = String(score).padStart(5, "0");
+    ui.score.textContent = scoreText;
+    ui.fullScore.textContent = scoreText;
+    ui.fullLives.textContent = String(lives);
     ui.remaining.textContent = remaining + " / " + total;
     ui.lives.innerHTML = lives > STARTING_LIVES
       ? `♥ ×${lives}`
@@ -1433,6 +1457,7 @@
     fullView = enabled;
     document.documentElement.classList.toggle("full-view", enabled);
     fullscreenExit.hidden = !enabled;
+    fullscreenSummary.hidden = !enabled;
     fullscreenButton.setAttribute("aria-pressed", enabled);
     fitField();
     const focusTarget = enabled ? (ui.play.hidden ? field : ui.play)
