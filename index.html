@@ -236,7 +236,7 @@
   .mobile-menu::backdrop { background: #100d1c9e; }
   .menu-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
   .menu-heading h2 { margin: 0; font-size: 1.17rem; letter-spacing: -.035em; }
-  .menu-actions .actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .menu-actions .actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .menu-actions .shape-choice { grid-column: 1 / -1; justify-self: start; margin-bottom: 5px; }
   .menu-actions .shape-choice select { font-size: 1rem; }
   .offline-ready { margin: 10px 0 0; color: var(--mint); font-size: .84rem; }
@@ -295,6 +295,28 @@
     .mobile-menu .rail { grid-template-columns: 1fr; }
     .mobile-menu .control-row { flex-wrap: nowrap; }
   }
+  :root.full-view { --full-gutter: clamp(0px, calc(50vmin - 30px), 80px); }
+  .full-view body { overflow: hidden; }
+  .full-view .wrap {
+    position: fixed; inset: 0 0 auto;
+    display: block; width: auto; height: 100vh; height: 100dvh;
+    max-width: none; margin: 0; padding: var(--full-gutter);
+  }
+  .full-view header, .full-view .hud, .full-view .status, .full-view .rail, .full-view .swipe-area { display: none; }
+  .full-view main, .full-view .layout, .full-view .cabinet, .full-view .screen { height: 100%; }
+  .full-view .layout { display: block; padding: 0; }
+  .full-view .cabinet, .full-view .screen { margin: 0; border: 0; }
+  .full-view canvas { width: 100%; height: 100%; aspect-ratio: auto; }
+  .full-exit {
+    position: fixed; z-index: 2; right: var(--full-gutter); top: max(0px, calc(var(--full-gutter) - 53px));
+    width: 44px; height: 44px;
+  }
+  @media (pointer: coarse) {
+    .full-view .swipe-area {
+      display: block; position: fixed; inset: auto var(--full-gutter) 0;
+      height: var(--full-gutter); touch-action: none;
+    }
+  }
 </style>
 </head>
 <body>
@@ -325,6 +347,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5v14m6-14v14"/></svg>
         <span class="action-name" id="pause-label">Pausa</span>
       </button>
+      <button type="button" class="action" id="fullscreen" aria-label="Helskärm" title="Helskärm (F)" aria-pressed="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg>
+        <span class="action-name">Helskärm</span>
+      </button>
     </div>
     <button type="button" class="action menu-trigger" id="menu-trigger" aria-label="Spelmeny" aria-haspopup="dialog" aria-controls="mobile-menu" aria-expanded="false">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
@@ -334,7 +360,7 @@
     <div class="layout" id="layout">
       <section class="cabinet" id="cabinet" aria-label="Spel">
         <div class="hud" id="hud">
-          <div class="stat"><span class="stat-label">Bana</span><strong id="level-number">1</strong></div>
+          <div class="stat"><span class="stat-label">Nivå</span><strong id="level-number">1</strong></div>
           <div class="stat"><span class="stat-label">Poäng</span><strong id="score">00000</strong></div>
           <div class="stat"><span class="stat-label">Block kvar</span><strong id="remaining"></strong></div>
           <div class="stat"><span class="stat-label">Liv</span><strong class="hearts" id="lives"></strong></div>
@@ -396,6 +422,9 @@
     <div id="menu-guide"></div>
   </dialog>
 </div>
+<button type="button" class="action full-exit" id="fullscreen-exit" aria-label="Avsluta helskärm" title="Avsluta helskärm (Esc)" hidden>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/></svg>
+</button>
 <script>
 (() => {
   "use strict";
@@ -412,6 +441,8 @@
   const statusBar = $("status-bar");
   const guide = $("guide");
   const gameActions = $("game-actions");
+  const fullscreenButton = $("fullscreen");
+  const fullscreenExit = $("fullscreen-exit");
   const ui = {
     score: $("score"), remaining: $("remaining"), lives: $("lives"), record: $("record"),
     status: $("status"), overlay: $("overlay"), title: $("prompt-title"),
@@ -420,7 +451,9 @@
     levelNumber: $("level-number"), playHint: $("play-hint")
   };
 
-  const WIDTH = 820;
+  const BASE_WIDTH = 820;
+  const MOBILE_MIN_HEIGHT = 510;
+  let worldWidth = BASE_WIDTH;
   const DESKTOP_HEIGHT = 512;
   const DESKTOP_PADDLE_Y = 473;
   const DESKTOP_PADDLE_HEIGHT = 12;
@@ -431,6 +464,8 @@
   let ballRadius = 6;
   let motionScale = 1;
   let fieldIsMobile = false;
+  let fullView = false;
+  let nativeFullscreen = false;
   const BASE_SPEED = 315;
   const MIN_SPEED = 300;
   const MAX_SPEED = 540;
@@ -453,7 +488,7 @@
   }));
   const BLINK_LENGTH = 0.19;
   const LEVELS = [
-    { name: "Norrsken", grid: [
+    { grid: [
       "..111...111..",
       ".11221.12211.",
       "1122211122211",
@@ -461,7 +496,7 @@
       "...1111111...",
       ".....111....."
     ] },
-    { name: "Prisma", grid: [
+    { grid: [
       "......2......",
       "....11211....",
       "..111222111..",
@@ -470,7 +505,7 @@
       "....11211....",
       "......1......"
     ] },
-    { name: "Vågbrytaren", grid: [
+    { grid: [
       "11...11...111",
       ".11.1..1.11..",
       "..22....22...",
@@ -479,7 +514,7 @@
       ".11.......111",
       "..1111.1111.."
     ] },
-    { name: "Tvillingar", grid: [
+    { grid: [
       ".111.....111.",
       "12.21...12.21",
       "1...1...1...1",
@@ -488,7 +523,7 @@
       "...1111111...",
       "....11111...."
     ] },
-    { name: "Kaskad", grid: [
+    { grid: [
       "22211........",
       "1122211......",
       "..1122211....",
@@ -497,7 +532,7 @@
       "11......11121",
       "1111......111"
     ] },
-    { name: "Solstorm", grid: [
+    { grid: [
       "2..1..2..1..2",
       ".1..12221..1.",
       "..122111221..",
@@ -524,41 +559,43 @@
     ["..11111..", ".1111111.", "111111111", "111111111", "111111111", ".1111111.", "..11111..", "..1111..."]
   ];
   const MOTIFS = [
-    { name: "Fjäril", grade: (x, y, v) => Math.min(
-      ellipse(Math.abs(x) - 3.1 - v * 0.65 + y * 0.2, y + 1.5, 2.45, 2.6),
-      ellipse(Math.abs(x) - 2.7 + v * 0.45, y - 1.95, 1.9, 2.15),
-      ellipse(x, y, 0.75, 4.7)
-    ) },
-    { name: "Komet", grade: (x, y, v) => {
+    function butterfly(x, y, v) {
+      return Math.min(
+        ellipse(Math.abs(x) - 3.1 - v * 0.65 + y * 0.2, y + 1.5, 2.45, 2.6),
+        ellipse(Math.abs(x) - 2.7 + v * 0.45, y - 1.95, 1.9, 2.15),
+        ellipse(x, y, 0.75, 4.7)
+      );
+    },
+    function comet(x, y, v) {
       const vertical = y * (v < 0 ? -1 : 1);
       return Math.min(
         ellipse(x + 3.3, vertical + 1.1, 2.45, 2.8),
         Math.abs(vertical - x * (0.46 + v * 0.09)) * 0.83 + Math.abs(x - 1.5) * 0.11,
         Math.abs(vertical - x * 0.24 + 1.55) * 0.9 + Math.abs(x - 1.8) * 0.18
       );
-    } },
-    { name: "Kristall", grade: (x, y, v) => {
+    },
+    function crystal(x, y, v) {
       const diamond = Math.abs(x) / (4.7 + v * 0.7) + Math.abs(y) / (3.7 - v * 0.45);
       return Math.min(Math.abs(diamond - 1), Math.abs(diamond - 0.47) * 1.25 + 0.1);
-    } },
-    { name: "Spiral", grade: (x, y, v) => {
+    },
+    function spiral(x, y, v) {
       const radius = Math.hypot(x * 0.87, y);
       const angle = Math.atan2(y, x * 0.87);
       return Math.abs(Math.sin(angle - radius * (0.65 + v * 0.17) + v)) * (0.72 + radius * 0.12)
         + radius * 0.095;
-    } },
-    { name: "Ringar", grade: (x, y, v) => {
+    },
+    function rings(x, y, v) {
       const radius = 2.2 + v * 0.25;
       return Math.min(
         Math.abs(Math.hypot(x + 2.8 + v * 0.45, y + 1.25) - radius),
         Math.abs(Math.hypot(x - 2.8 - v * 0.45, y + 1.25) - radius),
         Math.abs(Math.hypot(x, y - 1.65) - radius)
       );
-    } },
-    { name: "Stjärna", grade: (x, y, v) => {
+    },
+    function star(x, y, v) {
       const angle = Math.atan2(y, x * 0.85);
       return Math.hypot(x * 0.85, y) / (3.4 + (1 + v * 0.27) * Math.cos(angle * 5 + v - Math.PI / 2));
-    } }
+    }
   ];
   const PAUSABLE = ["ready", "playing", "cleared", "pointerAway", "countdown"];
   const POWERS = {
@@ -587,7 +624,7 @@
 
   const keys = new Set();
   const touchGestures = new Map();
-  const paddle = { x: WIDTH / 2, velocity: 0, target: null };
+  const paddle = { x: worldWidth / 2, velocity: 0, target: null };
   const mutedMedia = matchMedia("(prefers-reduced-motion: reduce)");
   let balls, bricks, drops, shots, particles;
   let mode, priorMode, score, lives, broken, remaining, total, power, powerTime;
@@ -651,7 +688,7 @@
     const variant = random() * 2 - 1;
     const mirror = random() < 0.5 ? -1 : 1;
     const progress = difficulty(index - LEVELS.length);
-    // Start at Solstorm's block count and gradually add tougher blocks.
+    // Continue from the sixth level's block count and gradually add tougher blocks.
     const count = 55 + Math.floor(progress * 4);
     const reinforced = 22 + Math.floor(progress * 6);
     const makeGrid = (cols, rows) => {
@@ -659,7 +696,7 @@
       const cells = grid.flatMap((row, r) => row.map((_, c) => {
         const x = (c - (cols - 1) / 2) * (12 / (cols - 1)) * mirror;
         const y = (r - (rows - 1) / 2) * (1.24 * 7 / (rows - 1));
-        return { r, c, grade: motif.grade(x, y, variant) + random() * 0.012 };
+        return { r, c, grade: motif(x, y, variant) + random() * 0.012 };
       }));
       // Fill each shape from its core to its edges.
       cells.sort((a, b) => a.grade - b.grade);
@@ -668,7 +705,7 @@
       });
       return grid.map((row) => row.join(""));
     };
-    return { name: motif.name, grid: makeGrid(13, 8), mobileGrid: makeGrid(9, 9) };
+    return { grid: makeGrid(13, 8), mobileGrid: makeGrid(9, 9) };
   }
 
   function capsuleFace(y, height, hue, saturation, lightness) {
@@ -684,7 +721,7 @@
   function boardSlots(grid, mobile) {
     const pitchX = mobile ? 86 : 58;
     const pitchY = mobile ? 36 : 25;
-    const left = (WIDTH - (grid[0].length * pitchX - 6)) / 2;
+    const left = (BASE_WIDTH - (grid[0].length * pitchX - 6)) / 2;
     const top = mobile ? 31 : 39;
     return grid.flatMap((row, r) => [...row].flatMap((tile, c) => tile === "." ? [] : [{
       hp: Number(tile),
@@ -702,13 +739,14 @@
 
   function placeBricks() {
     const paints = new Map();
+    const widthRatio = worldWidth / BASE_WIDTH;
     for (const brick of bricks) {
       const { x, y, w, h, row } = fieldIsMobile ? brick.mobile : brick.desktop;
+      const centerX = (x + w / 2) * widthRatio;
       if (blockStyle === "figure") {
         const height = h + 3;
         const width = height * FIGURE_WIDTH / FIGURE_HEIGHT;
-        const centerX = x + w / 2;
-        const hueIndex = Math.floor(centerX * FIGURE_COLORS.length / WIDTH);
+        const hueIndex = Math.floor(centerX * FIGURE_COLORS.length / worldWidth);
         Object.assign(brick, {
           x: centerX - width / 2, y: y - 1.5, w: width, h: height, figureColors: FIGURE_COLORS[hueIndex]
         });
@@ -723,12 +761,12 @@
           capsuleColors: { dark: capsuleFace(y, h, hue, 92, dark), light: capsuleFace(y, h, hue, 83, light) }
         });
       }
-      Object.assign(brick, { x, y, w, h }, paints.get(row));
+      Object.assign(brick, { x: centerX - w / 2, y, w, h }, paints.get(row));
     }
   }
 
   function paddleWidth() {
-    return (POWERS[power]?.width ?? 108) * (fieldIsMobile ? 1.12 : 1);
+    return (POWERS[power]?.width ?? 108) * (fieldIsMobile ? 1.12 : 1) * Math.min(1.4, worldWidth / BASE_WIDTH);
   }
 
   function paddleTint() {
@@ -752,7 +790,7 @@
     laserCooldown = 0;
     drops = [];
     shots = [];
-    paddle.x = WIDTH / 2;
+    paddle.x = worldWidth / 2;
     paddle.target = null;
     paddle.velocity = 0;
     balls = [{ trail: [] }];
@@ -799,8 +837,8 @@
       paused: ["Paus", "Spelet väntar på dig.", "Fortsätt"],
       pointerAway: ["Paus", "För tillbaka pekaren för att fortsätta."],
       countdown: [String(Math.ceil(resumeTicks * STEP)), "Placera paddeln"],
-      cleared: ["Banan är klar!", `Strax börjar ${nextLevel.name}.`],
-      lost: ["Spelet är slut", `Bana ${levelIndex + 1} · ${score} poäng.`, "Försök igen"]
+      cleared: ["Nivån är klar!", `Nivå ${levelIndex + 2} börjar strax.`],
+      lost: ["Spelet är slut", `Nivå ${levelIndex + 1} · ${score} poäng.`, "Försök igen"]
     };
     const copy = overlays[next];
     ui.overlay.hidden = !copy;
@@ -842,7 +880,7 @@
     const label = {
       intro: "Redo", ready: tap ? "Dutta på spelplanen för att serva" : "Serva med mellanslag eller klick",
       playing: "Bollen i spel", paused: "Paus", pointerAway: "Paus tills pekaren är tillbaka",
-      countdown: `Fortsätter om ${seconds} s`, cleared: "Banan är klar. Nästa bana laddas.",
+      countdown: `Fortsätter om ${seconds} s`, cleared: "Nivån är klar. Nästa nivå laddas.",
       lost: "Slut på liv"
     }[mode];
     const effects = [];
@@ -963,7 +1001,7 @@
   function action() {
     if (mode === "ready") {
       const [ball] = balls;
-      const tilt = paddle.x < WIDTH / 2 ? 0.31 : -0.31;
+      const tilt = paddle.x < worldWidth / 2 ? 0.31 : -0.31;
       ball.vx = Math.sin(tilt) * (BASE_SPEED + speedBonus);
       ball.vy = -Math.cos(tilt) * (BASE_SPEED + speedBonus);
       changeMode("playing", true);
@@ -1010,7 +1048,7 @@
   }
 
   function aimAngle(ball) {
-    const towardCenter = (1 - 2 * paddle.x / WIDTH) * 0.58;
+    const towardCenter = (1 - 2 * paddle.x / worldWidth) * 0.58;
     return clamp(towardCenter + ball.heldOffset * 0.34, -1.02, 1.02);
   }
 
@@ -1050,12 +1088,12 @@
     const direction = Number(keys.has("ArrowRight")) - Number(keys.has("ArrowLeft"));
     if (direction) {
       paddle.target = null;
-      paddle.x += direction * 585 * dt;
+      paddle.x += direction * 585 * Math.min(1.7, Math.sqrt(worldWidth / BASE_WIDTH)) * dt;
     } else if (paddle.target !== null) {
       paddle.x = paddle.target;
     }
     const half = paddleWidth() / 2;
-    paddle.x = clamp(paddle.x, half + 9, WIDTH - half - 9);
+    paddle.x = clamp(paddle.x, half + 9, worldWidth - half - 9);
     paddle.velocity = clamp((paddle.x - old) / dt, -650, 650);
   }
 
@@ -1104,8 +1142,8 @@
     ball.x += ball.vx * dt;
     ball.y += ball.vy * dt;
 
-    if (ball.x < ballRadius || ball.x > WIDTH - ballRadius) {
-      ball.x = clamp(ball.x, ballRadius, WIDTH - ballRadius);
+    if (ball.x < ballRadius || ball.x > worldWidth - ballRadius) {
+      ball.x = clamp(ball.x, ballRadius, worldWidth - ballRadius);
       ball.vx = ball.x <= ballRadius ? Math.abs(ball.vx) : -Math.abs(ball.vx);
     }
     if (ball.y < ballRadius) {
@@ -1305,36 +1343,55 @@
     const rect = field.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const mobile = compactLayout.matches;
-    const height = mobile ? Math.max(510, Math.round(rect.height * WIDTH / rect.width)) : DESKTOP_HEIGHT;
+    const minimumHeight = mobile ? MOBILE_MIN_HEIGHT : DESKTOP_HEIGHT;
+    // Fit a uniform scale in full view, then extend the world along the remaining axis.
+    const scale = Math.min(rect.width / BASE_WIDTH, rect.height / minimumHeight);
+    const width = fullView ? Math.max(BASE_WIDTH, rect.width / scale) : BASE_WIDTH;
+    const normalHeight = mobile ? Math.max(minimumHeight, Math.round(rect.height * BASE_WIDTH / rect.width)) : DESKTOP_HEIGHT;
+    const height = fullView ? Math.max(minimumHeight, rect.height / scale) : normalHeight;
     const yUnitsPerPixel = height / rect.height;
-    const nextPaddleY = mobile ? Math.max(388, height - 78 * yUnitsPerPixel) : DESKTOP_PADDLE_Y;
-    const nextLossY = mobile ? Math.max(nextPaddleY + 27, height - 44 * yUnitsPerPixel) : DESKTOP_HEIGHT;
+    const nextPaddleY = mobile
+      ? Math.max(388, height - 78 * yUnitsPerPixel)
+      : height - (DESKTOP_HEIGHT - DESKTOP_PADDLE_Y);
+    const nextLossY = mobile ? Math.max(nextPaddleY + 27, height - 44 * yUnitsPerPixel) : height;
+    const nextBallRadius = mobile ? clamp(5 * width / rect.width, 8, 14) : fullView ? clamp(5 / scale, 6, 12) : 6;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const pixelsWide = Math.round(rect.width * ratio);
     const pixelsHigh = Math.round(rect.height * ratio);
     const layoutChanged = mobile !== fieldIsMobile;
     if (!layoutChanged && backdrop.width === pixelsWide && backdrop.height === pixelsHigh
-        && worldHeight === height && paddleY === nextPaddleY && lossY === nextLossY) return;
+        && worldWidth === width && worldHeight === height && paddleY === nextPaddleY
+        && lossY === nextLossY && ballRadius === nextBallRadius) return;
 
+    const previousWidth = worldWidth;
     const previousPaddleY = paddleY;
     const previousLossY = lossY;
+    const previousBallRadius = ballRadius;
     const previousBrickArea = fieldIsMobile ? 352 : 236;
     const brickArea = mobile ? 352 : 236;
     fieldIsMobile = mobile;
+    worldWidth = width;
     worldHeight = height;
     paddleY = nextPaddleY;
     lossY = nextLossY;
     paddleHeight = mobile ? 20 : DESKTOP_PADDLE_HEIGHT;
-    ballRadius = mobile ? clamp(5 * WIDTH / rect.width, 8, 14) : 6;
-    motionScale = mobile ? clamp(Math.sqrt((paddleY - 180) / (DESKTOP_PADDLE_Y - 180)), 1, 1.9) : 1;
+    ballRadius = nextBallRadius;
+    motionScale = clamp(Math.sqrt(Math.max(
+      worldWidth / BASE_WIDTH, (paddleY - 180) / (DESKTOP_PADDLE_Y - 180)
+    )), 1, 1.9);
     clearTouchGestures();
 
     field.width = backdrop.width = pixelsWide;
     field.height = backdrop.height = pixelsHigh;
-    ctx.setTransform(pixelsWide / WIDTH, 0, 0, pixelsHigh / worldHeight, 0, 0);
-    bg.setTransform(pixelsWide / WIDTH, 0, 0, pixelsHigh / worldHeight, 0, 0);
+    ctx.setTransform(pixelsWide / worldWidth, 0, 0, pixelsHigh / worldHeight, 0, 0);
+    bg.setTransform(pixelsWide / worldWidth, 0, 0, pixelsHigh / worldHeight, 0, 0);
     if (bricks) placeBricks();
-    if (balls && (layoutChanged || paddleY !== previousPaddleY || lossY !== previousLossY)) {
+    if (balls && (layoutChanged || worldWidth !== previousWidth || paddleY !== previousPaddleY
+        || lossY !== previousLossY || ballRadius !== previousBallRadius)) {
+      const xRatio = worldWidth / previousWidth;
+      const margin = paddleWidth() / 2 + 9;
+      paddle.x = clamp(paddle.x * xRatio, margin, worldWidth - margin);
+      if (paddle.target !== null) paddle.target *= xRatio;
       const resizeY = (y) => {
         if (y <= previousBrickArea) return y * brickArea / previousBrickArea;
         if (y <= previousPaddleY) {
@@ -1343,26 +1400,62 @@
         return paddleY + (y - previousPaddleY) * (lossY - paddleY) / (previousLossY - previousPaddleY);
       };
       for (const ball of balls) {
-        ball.x = clamp(ball.x, ballRadius, WIDTH - ballRadius);
+        ball.x = clamp(ball.x * xRatio, ballRadius, worldWidth - ballRadius);
         if (isHeld(ball)) {
           positionHeldBall(ball);
         } else {
           ball.y = resizeY(ball.y);
-          if (layoutChanged && bricks.some((brick) => brick.hp
+          if ((layoutChanged || xRatio < 1 || ballRadius > previousBallRadius) && bricks.some((brick) => brick.hp
               && ball.x + ballRadius > brick.x && ball.x - ballRadius < brick.x + brick.w
               && ball.y + ballRadius > brick.y && ball.y - ballRadius < brick.y + brick.h)) {
             ball.y = brickArea + ballRadius;
           }
         }
-        for (const point of ball.trail) point.y = resizeY(point.y);
+        for (const point of ball.trail) {
+          point.x *= xRatio;
+          point.y = resizeY(point.y);
+        }
       }
       for (const items of [drops, shots, particles]) {
-        for (const item of items) item.y = resizeY(item.y);
+        for (const item of items) {
+          item.x *= xRatio;
+          item.y = resizeY(item.y);
+        }
       }
       if (mode === "intro" || mode === "ready") dockBall();
     }
 
     paintBackdrop();
+  }
+
+  function setFullView(enabled) {
+    if (fullView === enabled) return;
+    fullView = enabled;
+    document.documentElement.classList.toggle("full-view", enabled);
+    fullscreenExit.hidden = !enabled;
+    fullscreenButton.setAttribute("aria-pressed", enabled);
+    fitField();
+    const focusTarget = enabled ? (ui.play.hidden ? field : ui.play)
+      : compactLayout.matches ? menuTrigger : fullscreenButton;
+    focusTarget.focus({ preventScroll: true });
+  }
+
+  async function enterFullView() {
+    if (gameMenu.open) gameMenu.close();
+    setFullView(true);
+    if (document.fullscreenEnabled) {
+      try {
+        await document.documentElement.requestFullscreen();
+        if (!fullView && document.fullscreenElement === document.documentElement) await document.exitFullscreen();
+      } catch {
+        // Keep the viewport-sized view when the browser doesn't allow native fullscreen.
+      }
+    }
+  }
+
+  function exitFullView() {
+    setFullView(false);
+    if (document.fullscreenElement === document.documentElement) document.exitFullscreen().catch(() => {});
   }
 
   function syncLayout() {
@@ -1387,27 +1480,28 @@
     sky.addColorStop(0.65, colors.sky[1]);
     sky.addColorStop(1, colors.sky[2]);
     bg.fillStyle = sky;
-    bg.fillRect(0, 0, WIDTH, worldHeight);
-    const glow = bg.createRadialGradient(420, 120, 12, 420, 120, 370);
+    bg.fillRect(0, 0, worldWidth, worldHeight);
+    const glowX = worldWidth * (420 / BASE_WIDTH);
+    const glow = bg.createRadialGradient(glowX, 120, 12, glowX, 120, 370);
     glow.addColorStop(0, colors.glow);
     glow.addColorStop(1, "transparent");
     bg.fillStyle = glow;
-    bg.fillRect(0, 0, WIDTH, worldHeight);
+    bg.fillRect(0, 0, worldWidth, worldHeight);
     bg.strokeStyle = colors.grid;
     bg.lineWidth = 1;
     bg.beginPath();
-    for (let x = 14; x < WIDTH; x += 22) {
+    for (let x = 14; x < worldWidth; x += 22) {
       bg.moveTo(x + 0.5, 0);
       bg.lineTo(x + 0.5, worldHeight);
     }
     for (let y = 8; y < worldHeight; y += 22) {
       bg.moveTo(0, y + 0.5);
-      bg.lineTo(WIDTH, y + 0.5);
+      bg.lineTo(worldWidth, y + 0.5);
     }
     bg.stroke();
     bg.fillStyle = colors.dots;
     for (let i = 0; i < 80; i++) {
-      const x = (67 + i * 139 + i * i * 17) % WIDTH;
+      const x = (67 + i * 139 + i * i * 17) % worldWidth;
       const y = (17 + i * 143 + i * i * 13) % worldHeight;
       const size = i % 7 === 0 ? 2 : 1;
       bg.fillRect(x, y, size, size);
@@ -1416,7 +1510,7 @@
     bg.setLineDash([6, 8]);
     bg.beginPath();
     bg.moveTo(0, lossY - 13.5);
-    bg.lineTo(WIDTH, lossY - 13.5);
+    bg.lineTo(worldWidth, lossY - 13.5);
     bg.stroke();
     bg.setLineDash([]);
   }
@@ -1430,7 +1524,7 @@
 
   function draw() {
     const colors = FIELD_THEMES[theme];
-    ctx.drawImage(backdrop, 0, 0, WIDTH, worldHeight);
+    ctx.drawImage(backdrop, 0, 0, worldWidth, worldHeight);
     for (const brick of bricks) {
       if (!brick.hp) continue;
       if (blockStyle === "figure") {
@@ -1592,7 +1686,7 @@
 
   function pointAt(event) {
     const rect = field.getBoundingClientRect();
-    paddle.target = clamp((event.clientX - rect.left) / rect.width * WIDTH, 0, WIDTH);
+    paddle.target = clamp((event.clientX - rect.left) / rect.width * worldWidth, 0, worldWidth);
   }
 
   function clearTouchGestures() {
@@ -1633,7 +1727,7 @@
     if (steeringTouch === undefined) steeringTouch = event.pointerId;
     if (steeringTouch === event.pointerId) {
       const { width } = field.getBoundingClientRect();
-      paddle.target = clamp(gesture.paddleX + dx * WIDTH / width, 0, WIDTH);
+      paddle.target = clamp(gesture.paddleX + dx * worldWidth / width, 0, worldWidth);
     }
   }
 
@@ -1700,6 +1794,14 @@
     if (gameMenu.open) return;
     if (event.target instanceof HTMLSelectElement) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.code === "KeyF" || (event.code === "Escape" && fullView)) {
+      event.preventDefault();
+      if (!event.repeat) {
+        if (fullView) exitFullView();
+        else enterFullView();
+      }
+      return;
+    }
     if (event.code === "KeyP" || event.code === "Escape") {
       if (!event.repeat && (PAUSABLE.includes(mode) || mode === "paused")) {
         event.preventDefault();
@@ -1728,6 +1830,13 @@
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && (mode === "playing" || mode === "cleared" || mode === "countdown")) togglePause();
   });
+  document.addEventListener("fullscreenchange", () => {
+    const active = document.fullscreenElement === document.documentElement;
+    if (nativeFullscreen && !active) setFullView(false);
+    nativeFullscreen = active;
+  });
+  fullscreenButton.addEventListener("click", enterFullView);
+  fullscreenExit.addEventListener("click", exitFullView);
   ui.play.addEventListener("click", startOrResume);
   ui.shape.addEventListener("change", changeBlockStyle);
   ui.theme.addEventListener("click", toggleTheme);
