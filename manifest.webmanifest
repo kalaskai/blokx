@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Blokx",
+  "short_name": "Blokx",
+  "description": "Studsa bollen, fånga kapslar och rensa banan.",
+  "lang": "sv",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101016",
+  "theme_color": "#101016",
+  "icons": [
+    { "src": "icons/blokx-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/blokx-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/blokx-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -9,6 +9,11 @@
 <meta property="og:title" content="Blokx">
 <meta property="og:description" content="Ett blockspel för mobil och dator. Studsa bollen, fånga kapslar och spela vidare så länge du har liv kvar.">
 <link rel="icon" type="image/svg+xml" href="blokx.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/blokx-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Blokx">
 <style>
   :root {
     color-scheme: dark;
@@ -235,6 +240,7 @@
   .menu-actions .actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .menu-actions .shape-field { grid-column: 1 / -1; justify-content: space-between; padding-bottom: 5px; }
   .menu-actions .shape-choice select { font-size: 1rem; }
+  .offline-ready { margin: 10px 0 0; color: var(--mint); font-size: .84rem; }
   .menu-actions .action { width: 100%; height: auto; min-height: 53px; padding: 6px 2px; gap: 3px; }
   .menu-actions .action-name { display: block; font-size: .73rem; }
   .menu-hud { margin: 12px 0; border: 1px solid var(--line); border-radius: 9px; }
@@ -389,6 +395,7 @@
       </button>
     </div>
     <div class="menu-actions" id="menu-actions"></div>
+    <p class="offline-ready" id="offline-ready" role="status" hidden>Klar för offlinespel</p>
     <div class="menu-hud" id="menu-hud"></div>
     <div id="menu-guide"></div>
   </dialog>
@@ -1763,6 +1770,13 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+
+  if (window.isSecureContext && /^https?:$/.test(location.protocol) && "serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js")
+      .then(() => navigator.serviceWorker.ready)
+      .then(() => { $("offline-ready").hidden = false; })
+      .catch(() => {});
+  }
 })();
 </script>
 </body>
