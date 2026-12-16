@@ -4,7 +4,7 @@ const scope = new URL(self.registration.scope);
 const home = scope.href;
 const index = new URL("index.html", scope).href;
 const cachePrefix = `blokx:${home}:`;
-const cacheName = `${cachePrefix}v1`;
+const cacheName = `${cachePrefix}v2`;
 const assets = new Set([
   "blokx.svg",
   "manifest.webmanifest",
